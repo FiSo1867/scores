@@ -457,3 +457,10 @@ main:has(.llist) .board { padding-bottom: 2px; }
 
 /* black and green design */
 [data-color=bgreen] { --bg: #0e0f0f; --s1: #1b1c1d; --s2: #292b2c; --edge: #050505; --line: #323536; --text: #f4f5f4; --muted: #a0a5a2; --green: #43b56d; --green-edge: #246b3e; --on: #04160b; --win: #5fd488; --red: #ee6a62; --head: #0e0f0f; --head-text: #f4f5f4; }
+
+/* the Trix game you are on */
+.now { display: flex; align-items: center; gap: 15px; background: var(--s1); border: 1.5px solid var(--green); border-radius: 20px; padding: 11px 8px 11px 16px; margin: 14px 0; }
+.now > div { flex: 1; min-width: 0; }
+.now h2 { font: 750 21px/1.2 var(--round); }
+.now small { display: block; margin-top: 3px; color: var(--muted); font-size: 15px; }
+.now button { flex: none; min-height: 48px; padding: 0 8px; color: var(--muted); font-size: 14px; }

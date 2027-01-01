@@ -443,7 +443,8 @@ function trixText(g) {
 function trixEntry(g) {
   const d = g.draft, started = inKingdom(g).length > 0;
   const free = 4 - ownersUsed(g).length;
-  const head = `<div class="labelrow"><p class="prompt">${d.k ? KIND[d.k][0] : `${esc(g.players[d.o])}, choose a game`}</p>${d.k && kindsLeft(g).length > 1 ? '<button data-act="tback">Change game</button>' : !started && free > 1 && !d.k ? '<button data-act="tchange">Change player</button>' : ''}</div>`;
+  const head = d.k ? `<div class="now">${pics(d.k)}<div><h2>${KIND[d.k][0]}</h2><small>${KIND[d.k][1]}</small></div>${kindsLeft(g).length > 1 ? '<button data-act="tback">Change game</button>' : ''}</div>`
+    : `<div class="labelrow"><p class="prompt">${esc(g.players[d.o])}, choose a game</p>${!started && free > 1 ? '<button data-act="tchange">Change player</button>' : ''}</div>`;
   if (!d.k) return head + `<div class="tiles kinds ${g.complex ? '' : 'three'}">${kinds(g).map(k => {
     const gone = !kindsLeft(g).includes(k);
     return `<button class="tile" data-act="tkind" data-k="${k}" ${gone ? 'disabled' : ''}>${pics(k)}<div class="row"><span>${KIND[k][0]}</span></div><div class="got">${gone ? '✓ Played' : KIND[k][1]}</div></button>`;
