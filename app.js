@@ -18,7 +18,7 @@ const ICON = {
   back: line('<path d="M15 5l-7 7 7 7"/>'),
   brush: line('<path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 1.600-2.200-.5-1.500.4-2.800 2-2.800H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10z"/><path d="M7.500 12v.01M10 7.800v.01M15 7.800v.01"/>'),
   more: line('<path d="M12 5v.01M12 12v.01M12 19v.01"/>'),
-  gear: line('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>')
+  gear: line('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>')
 };
 const face = (txt, k) => `<div class="card ${k === 's' ? '' : 'red'}"><span class="corner">${txt}${suit(k)}</span><span class="pip">${suit(k)}</span></div>`;
 const FAN = {
@@ -32,8 +32,10 @@ function points(g, r) {
   if (g.type === 'leekha') return ALL.map(i => r.h[i] + (r.q === i ? 13 : 0) + (r.d === i ? 10 : 0));
   return ALL.map(i => i === r.w ? -r.v / 5 : r.down[i] === null ? r.v : Math.ceil(r.down[i] * r.v / 100));
 }
-const totals = g => g.rounds.reduce((t, r) => points(g, r).map((p, i) => p + t[i]), [0, 0, 0, 0]);
+const WIN_BONUS = 100; // 14 only: taken off for every round won, once round 9 is over
 const wins = g => ALL.map(i => g.rounds.filter(r => r.w === i).length);
+const played = g => g.rounds.reduce((t, r) => points(g, r).map((p, i) => p + t[i]), [0, 0, 0, 0]);
+const totals = g => g.type === '14' && g.rounds.length >= 9 ? played(g).map((p, i) => p - WIN_BONUS * wins(g)[i]) : played(g);
 const team = i => i < 2 ? 0 : 1;
 
 function result(g) {
@@ -43,7 +45,7 @@ function result(g) {
     if (g.rounds.length < 9) return null;
     const low = Math.min(...t), w = ALL.filter(i => t[i] === low);
     const top = Math.max(...t), l = top === low ? [] : ALL.filter(i => t[i] === top);
-    return { win: w, lose: l, won: `${join(w)} won`, lost: l.length ? `${join(l)} lost` : '', sub: `Lowest ${low}, highest ${top}` };
+    return { win: w, lose: l, won: `${join(w)} won`, lost: l.length ? `${join(l)} came last` : '', sub: 'Each round won takes 100 off at the end' };
   }
   const top = Math.max(...t);
   if (top < g.limit) return null;
@@ -106,11 +108,17 @@ function applyLook() {
   Object.assign(document.documentElement.dataset, db.look);
   $('meta[name=theme-color]').content = LOOKS.color[db.look.color][1];
 }
+const cleanNames = a => {
+  const seen = new Set();
+  return (Array.isArray(a) ? a : []).filter(n => typeof n === 'string').map(n => n.trim().slice(0, 14))
+    .filter(n => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase())).slice(0, 30);
+};
 function cleanDb(d) {
   return {
+    pinned: cleanNames(d.pinned),
     look: cleanLook(d.look),
     games: (Array.isArray(d.games) ? d.games : []).map(cleanGame).filter(Boolean),
-    names: (Array.isArray(d.names) ? d.names : []).filter(n => typeof n === 'string' && n.trim()).map(n => n.trim().slice(0, 14)).slice(0, 30)
+    names: cleanNames(d.names)
   };
 }
 function load() {
@@ -121,7 +129,7 @@ function load() {
   } catch (e) {
     try { if (raw) localStorage.setItem(KEY + '.broken', raw); } catch (_) { }
   }
-  return { games: [], names: [], look: cleanLook() };
+  return { games: [], names: [], pinned: [], look: cleanLook() };
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -142,13 +150,20 @@ const screens = {
   design() {
     const pick = (k, body) => Object.entries(LOOKS[k]).map(([v, [name]]) => `<button class="look" data-act="look" data-k="${k}" data-v="${v}" ${press(db.look[k] === v)}>${body(v)}<span>${name}</span></button>`).join('');
     const sample = ['42', '17', '88', '31'];
-    return headBar(view.settings ? 'Settings' : 'Design', view.settings ? '' : 'Tap to try', btn('home', ICON.back, 'Back')) + `<main>
-      ${view.settings ? `<p class="label">Backup</p><p class="note">Your games are saved only on this phone.</p><div class="backup"><button class="secondary" data-act="export">Export</button><button class="secondary" data-act="import">Import</button></div><p class="label">Design</p>` : ''}
+    return headBar('Design', 'Tap to try', btn('home', ICON.back, 'Back')) + `<main>
       <section class="board try" aria-hidden="true"><div class="cols">${ALL.map(i => `<div class="p ${i === 1 ? 'win' : i === 2 ? 'lose' : ''}"><div class="n">${esc(db.names[i] || 'Player ' + (i + 1))}</div><div class="s">${sample[i]}</div><div class="bar"><i class="${i === 2 ? 'hot' : ''}" style="width:${sample[i]}%"></i></div></div>`).join('')}</div></section>
       <p class="label">Colors</p><div class="looks five">${pick('color', v => `<i class="swatch" data-color="${v}"><b></b></i>`)}</div>
       <p class="label">Buttons</p><div class="looks two">${pick('btn', v => `<i class="btns" data-color="${db.look.color}" data-btn="${v}"><b class="fake on">100</b><b class="fake">150</b></i>`)}</div>
       <p class="label">Cards</p><div class="looks">${pick('cards', v => `<i class="minis" data-cards="${v}"><b class="card red"><span class="pip">${suit('h')}</span></b><b class="card"><span class="pip">${suit('s')}</span></b></i>`)}</div>
-      </main><footer><button class="primary" data-act="home">${view.settings ? 'Done' : 'Use this design'}</button></footer>`;
+      </main><footer><button class="primary" data-act="home">Use this design</button></footer>`;
+  },
+
+  settings() {
+    return headBar('Settings', '', btn('home', ICON.back, 'Back')) + `<main>
+      <p class="label">Players who are always there</p><div class="chips pins">${db.pinned.map(n => `<button data-act="unpin" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">${esc(n)} <span aria-hidden="true">✕</span></button>`).join('')}</div>
+      <div class="pinrow"><input id="pinBox" aria-label="Names to add" placeholder="Name, name, name" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"><button class="secondary" data-act="pin">Add</button></div>
+      <p class="label">Backup</p><p class="note">Your games are saved only on this phone.</p><div class="backup"><button class="secondary" data-act="export">Export</button><button class="secondary" data-act="import">Import</button></div>
+      </main><footer><button class="primary" data-act="home">Done</button></footer>`;
   },
 
   pick() {
@@ -167,7 +182,7 @@ const screens = {
       <p class="label">Play until</p><div class="seg">${[101, 151, 201].map(n => `<button data-act="limit" data-v="${n}" ${press(s.limit === n)}>${n}</button>`).join('')}</div>` : ''}
       <div class="labelrow"><p class="label">Who is playing?</p><button data-act="clearnames">Clear names</button></div><div class="names">
       ${s.teams ? '<div class="team">Team A</div>' : ''}${input(0)}${input(1)}${s.teams ? '<div class="team">Team B</div>' : ''}${input(2)}${input(3)}</div>
-      <div class="chips">${db.names.map(n => `<button data-act="chip" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>
+      <div class="chips">${cleanNames([...db.pinned, ...db.names]).map(n => `<button data-act="chip" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>
       </main><footer><p class="hint" id="hint"></p><button class="primary" id="start" data-act="start">Start game</button></footer>`;
   },
 
@@ -176,8 +191,8 @@ const screens = {
     const list = (view.tab === 'active' ? active : done).slice().sort((a, b) => b.created - a.created);
     return headBar('Scores', '', btn('design', ICON.brush, 'Change design'), btn('settings', ICON.gear, 'Settings')) + `<main>
       <div class="seg"><button data-act="tab" data-v="active" ${press(view.tab === 'active')}>Active (${active.length})</button><button data-act="tab" data-v="history" ${press(view.tab === 'history')}>History</button></div>
-      ${list.length && view.tab === 'history' ? '<p class="swipe-hint">Swipe a game left to delete it</p>' : ''}
-      ${list.length ? `<div class="list">${list.map(g => view.tab === 'history' ? `<div class="swipe"><button class="del" data-act="delgame" data-id="${esc(g.id)}">Delete</button>${gameCard(g)}</div>` : gameCard(g)).join('')}</div>` : `<p class="empty">${view.tab === 'active' ? 'No game going on. Start one below.' : 'Finished games will show up here.'}</p>`}
+      ${list.length ? '<p class="swipe-hint">Swipe a game left to delete it</p>' : ''}
+      ${list.length ? `<div class="list">${list.map(g => `<div class="swipe" data-id="${esc(g.id)}"><button class="del" data-act="delgame" data-id="${esc(g.id)}">Delete</button>${gameCard(g)}</div>`).join('')}</div>` : `<p class="empty">${view.tab === 'active' ? 'No game going on. Start one below.' : 'Finished games will show up here.'}</p>`}
       </main><footer><button class="primary" data-act="pick">New game</button></footer>`;
   },
 
@@ -190,11 +205,20 @@ const screens = {
       ${g.type === '14' ? `<div class="bar9" aria-hidden="true">${Array.from({ length: 9 }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>` : ''}
       ${board(g, t, res)}
       ${tied ? '<p class="notice">Tied at the top. Keep playing until one is higher.</p>' : ''}
-      ${res ? `<div class="result"><div class="fan" aria-hidden="true">${FAN[g.type]}</div>${g.type === '14' ? `<h2 class="won">${esc(res.won)}</h2>${res.lost ? `<h2 class="lost">${esc(res.lost)}</h2>` : ''}` : `<h2 class="lost">${esc(res.lost)}</h2><h3>${esc(res.won)}</h3>`}<p>${esc(res.sub)}</p></div>` : g.type === 'leekha' ? leekhaEntry(g) : entry14(g)}
+      ${res ? `<div class="result">${g.type === '14' ? '' : `<div class="fan" aria-hidden="true">${FAN.leekha}</div>`}${g.type === '14' ? `<h2 class="won">${esc(res.won)}</h2>${res.lost ? `<h2 class="lost">${esc(res.lost)}</h2>` : ''}` : `<h2 class="lost">${esc(res.lost)}</h2><h3>${esc(res.won)}</h3>`}<p>${esc(res.sub)}</p>${g.type === '14' ? ranking(g) : ''}</div>` : g.type === 'leekha' ? leekhaEntry(g) : entry14(g)}
       </main><footer>${res ? `<div class="stack"><button class="primary" data-act="rematch">Rematch</button><button class="secondary" data-act="home">All games</button></div>`
         : `<button class="primary" data-act="submit" ${ready(g) ? '' : 'disabled'}>${submitText(g)}</button>`}</footer>`;
   }
 };
+
+// End of a game of 14: everyone in order, with the 100 per win taken off.
+function ranking(g) {
+  const t = totals(g), before = played(g), w = wins(g), last = Math.max(...t), first = Math.min(...t);
+  return `<table class="rank">${ALL.slice().sort((a, b) => t[a] - t[b]).map(i => {
+    const place = t.filter(x => x < t[i]).length + 1, isLast = t[i] === last && last !== first;
+    return `<tr class="${t[i] === first ? 'win' : isLast ? 'lose' : ''}"><td>${isLast ? 'Last' : ['1st', '2nd', '3rd', '4th'][place - 1]}</td><td class="n">${esc(g.players[i])}</td><td class="how">${before[i]}${w[i] ? ` − ${w[i] * WIN_BONUS}` : ''}</td><td class="s">${t[i]}</td></tr>`;
+  }).join('')}</table>`;
+}
 
 const mark = (res, i) => !res ? '' : res.win.includes(i) ? 'win' : res.lose.includes(i) ? 'lose' : '';
 
@@ -252,12 +276,15 @@ function submitText(g) {
 let lastScreen = '';
 function render() {
   if (view.name === 'game' && !game()) view = { name: 'home', tab: 'active' };
-  const id = view.name + (view.id || '') + (view.settings ? 'settings' : ''), same = id === lastScreen;
+  const id = view.name + (view.id || ''), same = id === lastScreen;
   const scroll = same && $('main') ? $('main').scrollTop : 0;
   const f = document.activeElement && document.activeElement.dataset, focus = same && f && f.act ? { ...f } : null;
   $('#app').innerHTML = screens[view.name]();
   $('main').scrollTop = scroll;
-  if (!same) $('main').classList.add('enter');
+  if (!same) {
+    $('main').classList.add('enter');
+    if ($('#toast').classList.contains('has-undo')) $('#toast').classList.remove('show', 'has-undo');
+  }
   if (focus) {
     const el = [...document.querySelectorAll('#app [data-act]')].find(b => b.dataset.act === focus.act && b.dataset.v === focus.v && b.dataset.i === focus.i && b.dataset.k === focus.k);
     if (el) el.focus({ preventScroll: true });
@@ -282,11 +309,13 @@ sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 sheet.addEventListener('close', () => { if (!sheet.open) pad = null; });
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, undo) {
   const t = $('#toast');
-  t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+  t.innerHTML = esc(msg) + (undo ? '<button data-act="undel">Undo</button>' : '');
+  t.classList.toggle('has-undo', !!undo); t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show', 'has-undo'), undo ? 6000 : 2800);
 }
+let deleted = null;
 
 function heartSheet(i) {
   const g = game(), d = g.draft, max = 13 - sum(d.h) + d.h[i];
@@ -336,7 +365,7 @@ const actions = {
   look(d) { db.look[d.k] = d.v; applyLook(); update(); },
   tab(d) { view.tab = d.v; render(); },
   open(d) { view = { name: 'game', id: d.id }; render(); },
-  choose(d) { setup = { type: d.v, teams: false, limit: d.v === 'leekha' ? 101 : null, players: ALL.map(i => db.names[i] || '') }; view = { name: 'setup' }; render(); },
+  choose(d) { setup = { type: d.v, teams: d.v === 'leekha', limit: d.v === 'leekha' ? 101 : null, players: ['', '', '', ''] }; view = { name: 'setup' }; render(); },
   teams(d) { setup.teams = !!d.v; render(); },
   limit(d) { setup.limit = Number(d.v); render(); },
   chip(d) {
@@ -386,10 +415,24 @@ const actions = {
   rematch() { const g = game(); closeSheet(); createGame(g.type, [...g.players], g.teams, g.limit); },
   askdelete() { openSheet(`<h2>Delete this game?</h2><p>You can't get it back.</p><div class="stack"><button class="secondary danger" data-act="delete">Delete</button><button class="secondary" data-act="close">Keep it</button></div>`); },
   delete() { db.games = db.games.filter(g => g.id !== view.id); closeSheet(); save(); actions.home(); },
-  delgame(d) { db.games = db.games.filter(g => g.id !== d.id); update(); toast('Game deleted'); },
+  delgame(d) {
+    deleted = db.games.find(g => g.id === d.id) || null;
+    if (!deleted) return;
+    db.games = db.games.filter(g => g !== deleted); update(); toast('Game deleted', true);
+  },
+  undel() {
+    if (deleted && !db.games.some(g => g.id === deleted.id)) db.games.push(deleted);
+    deleted = null; update(); toast('Game is back');
+  },
+  pin() {
+    const box = $('#pinBox'), add = box.value.split(/[,\n،]/);
+    if (!add.some(n => n.trim())) return box.focus();
+    db.pinned = cleanNames([...db.pinned, ...add]); update();
+  },
+  unpin(d) { db.pinned = db.pinned.filter(n => n !== d.v); update(); },
   close() { closeSheet(); },
 
-  settings() { closeSheet(); view = { name: 'design', settings: true }; render(); },
+  settings() { closeSheet(); view = { name: 'settings' }; render(); },
   async export() {
     const name = `scores-${new Date().toISOString().slice(0, 10)}.json`;
     const file = new File([JSON.stringify({ app: 'card-score', version: 1, ...db }, null, 1)], name, { type: 'application/json' });
@@ -405,20 +448,28 @@ const actions = {
   import() { closeSheet(); $('#importFile').click(); }
 };
 
-/* ---------- swipe left to delete (History) ---------- */
+/* ---------- swipe left: a little shows Delete, all the way deletes ---------- */
 const DEL = 104;
 let drag = null, swiped = false;
 function slide(wrap, open) {
   wrap.classList.remove('moving');
   wrap.classList.toggle('open', open);
+  wrap.classList.remove('far');
+  wrap.querySelector('.del').style.width = '';
   wrap.querySelector('.game').style.transform = open ? `translateX(${-DEL}px)` : '';
+}
+function swipeAway(wrap) {
+  wrap.classList.remove('moving');
+  wrap.querySelector('.del').style.width = '100%';
+  wrap.querySelector('.game').style.transform = 'translateX(-105%)';
+  setTimeout(() => actions.delgame({ id: wrap.dataset.id }), 180);
 }
 document.addEventListener('pointerdown', e => {
   swiped = false; drag = null;
   const wrap = e.target.closest('.swipe');
   document.querySelectorAll('.swipe.open').forEach(w => { if (w !== wrap) slide(w, false); });
   const card = e.target.closest('.swipe .game');
-  if (card && e.isPrimary && e.button === 0) drag = { wrap, card, x: e.clientX, y: e.clientY, from: wrap.classList.contains('open') ? -DEL : 0, pos: 0, on: false };
+  if (card && e.isPrimary && e.button === 0) drag = { wrap, card, x: e.clientX, y: e.clientY, from: wrap.classList.contains('open') ? -DEL : 0, pos: 0, on: false, width: wrap.offsetWidth };
 });
 document.addEventListener('pointermove', e => {
   if (!drag || !e.isPrimary) return;
@@ -428,15 +479,21 @@ document.addEventListener('pointermove', e => {
     if (Math.abs(dy) > Math.abs(dx)) { drag = null; return; }
     drag.on = true; drag.card.setPointerCapture(e.pointerId); drag.wrap.classList.add('moving');
   }
-  drag.pos = Math.max(-DEL - 20, Math.min(0, drag.from + dx));
+  drag.pos = Math.max(-drag.width, Math.min(0, drag.from + dx));
   drag.card.style.transform = `translateX(${drag.pos}px)`;
+  drag.wrap.querySelector('.del').style.width = `${Math.min(drag.width, Math.max(DEL, -drag.pos) + 20)}px`;
+  drag.wrap.classList.toggle('far', drag.pos < -drag.width * .6);
 });
-const endDrag = () => {
-  if (drag && drag.on) { swiped = true; slide(drag.wrap, drag.pos < -DEL / 2); }
+const endDrag = finished => {
+  if (drag && drag.on) {
+    swiped = true;
+    if (finished && drag.pos < -drag.width * .6) swipeAway(drag.wrap);
+    else slide(drag.wrap, drag.pos < -DEL / 2);
+  }
   drag = null;
 };
-document.addEventListener('pointerup', endDrag);
-document.addEventListener('pointercancel', endDrag);
+document.addEventListener('pointerup', () => endDrag(true));
+document.addEventListener('pointercancel', () => endDrag(false));
 // A swipe must not also open the game, and tapping a swiped game just closes it.
 document.addEventListener('click', e => {
   const wrap = e.target.closest('.swipe');
@@ -458,6 +515,7 @@ document.addEventListener('input', e => {
   setup.players[Number(e.target.dataset.name)] = e.target.value; checkSetup();
 });
 document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'pinBox') return actions.pin();
   if (e.key !== 'Enter' || e.target.dataset.name === undefined) return;
   const next = document.querySelector(`[data-name="${Number(e.target.dataset.name) + 1}"]`);
   next ? next.focus() : e.target.blur();
@@ -472,7 +530,8 @@ $('#importFile').addEventListener('change', async e => {
     const fresh = inc.games.filter(g => !have.has(g.id) && have.add(g.id));
     db.games.push(...fresh);
     const known = new Set(db.names.map(n => n.toLowerCase()));
-    const before = known.size;
+    const before = known.size - (cleanNames([...db.pinned, ...inc.pinned]).length - db.pinned.length);
+    db.pinned = cleanNames([...db.pinned, ...inc.pinned]);
     db.names = [...db.names, ...inc.names.filter(n => !known.has(n.toLowerCase()) && known.add(n.toLowerCase()))].slice(0, 30);
     const newNames = known.size - before;
     save(); actions.home();
