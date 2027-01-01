@@ -1,7 +1,7 @@
 {
   "name": "Scores",
   "short_name": "Scores",
-  "description": "Score keeper for Leekha and 14",
+  "description": "Score keeper for Leekha, 14 and Trix",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
