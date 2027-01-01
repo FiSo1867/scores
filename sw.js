@@ -1,5 +1,5 @@
 // Change this number every time the app is updated.
-const CACHE = 'cardscore-v11';
+const CACHE = 'cardscore-v13';
 const FILES = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 

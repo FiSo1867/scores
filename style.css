@@ -309,3 +309,16 @@ button:not(:disabled):active { transform: var(--push); }
 .rank .n { font: 700 18px var(--round); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rank .how { color: var(--muted); text-align: right; white-space: nowrap; }
 .rank .s { font: 750 22px var(--round); text-align: right; padding-right: 16px; }
+
+/* iPhone Home Screen app: reach the real bottom, keep the title clear of the clock */
+footer { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+.ios-app #app { bottom: auto; height: calc(100% + var(--gap)); }
+.ios-app header { padding-top: calc(env(safe-area-inset-top) + 22px); }
+.ios-app dialog { margin-bottom: calc(-1 * var(--gap)); }
+.ios-app dialog::backdrop { bottom: calc(-1 * var(--gap, 0px)); }
+.ios-app #toast { bottom: calc(env(safe-area-inset-bottom) + 100px - var(--gap)); }
+
+/* deleted games */
+.trashed { background: var(--s1); border-radius: 22px; padding: 0 12px 11px; }
+.trashed .game { padding: 17px 5px 14px; }
+.trashed .backup button { min-height: 52px; font-size: 16px; padding: 0 8px; }

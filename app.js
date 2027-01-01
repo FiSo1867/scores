@@ -113,8 +113,13 @@ const cleanNames = a => {
   return (Array.isArray(a) ? a : []).filter(n => typeof n === 'string').map(n => n.trim().slice(0, 14))
     .filter(n => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase())).slice(0, 30);
 };
+const MAX_TRASH = 30;
 function cleanDb(d) {
   return {
+    trash: (Array.isArray(d.trash) ? d.trash : []).map(g => {
+      const c = cleanGame(g);
+      return c && { ...c, deleted: Number.isFinite(g.deleted) ? g.deleted : Date.now() };
+    }).filter(Boolean).slice(0, MAX_TRASH),
     pinned: cleanNames(d.pinned),
     look: cleanLook(d.look),
     games: (Array.isArray(d.games) ? d.games : []).map(cleanGame).filter(Boolean),
@@ -129,7 +134,7 @@ function load() {
   } catch (e) {
     try { if (raw) localStorage.setItem(KEY + '.broken', raw); } catch (_) { }
   }
-  return { games: [], names: [], pinned: [], look: cleanLook() };
+  return { games: [], trash: [], names: [], pinned: [], look: cleanLook() };
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -158,11 +163,19 @@ const screens = {
       </main><footer><button class="primary" data-act="home">Use this design</button></footer>`;
   },
 
+  trash() {
+    return headBar('Deleted games', '', btn('settings', ICON.back, 'Back to settings')) + `<main>
+      ${db.trash.length ? `<p class="swipe-hint">The last ${MAX_TRASH} games you delete stay here</p><div class="list">${db.trash.map(g => `<div class="trashed">${gameCard(g, true)}<div class="backup"><button class="primary" data-act="restore" data-id="${esc(g.id)}">Bring back</button><button class="secondary danger" data-act="askforever" data-id="${esc(g.id)}">Delete forever</button></div></div>`).join('')}</div>`
+        : '<p class="empty">Nothing here. Games you delete will show up here.</p>'}
+      </main><footer><button class="primary" data-act="settings">Done</button></footer>`;
+  },
+
   settings() {
     return headBar('Settings', '', btn('home', ICON.back, 'Back')) + `<main>
       <p class="label">Players who are always there</p><div class="chips pins">${db.pinned.map(n => `<button data-act="unpin" data-v="${esc(n)}" aria-label="Remove ${esc(n)}">${esc(n)} <span aria-hidden="true">✕</span></button>`).join('')}</div>
       <div class="pinrow"><input id="pinBox" aria-label="Names to add" placeholder="Name, name, name" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"><button class="secondary" data-act="pin">Add</button></div>
       <p class="label">Backup</p><p class="note">Your games are saved only on this phone.</p><div class="backup"><button class="secondary" data-act="export">Export</button><button class="secondary" data-act="import">Import</button></div>
+      <p class="label">Deleted games</p><button class="secondary" data-act="trash">${db.trash.length ? `See deleted games (${db.trash.length})` : 'No deleted games'}</button>
       </main><footer><button class="primary" data-act="home">Done</button></footer>`;
   },
 
@@ -222,12 +235,12 @@ function ranking(g) {
 
 const mark = (res, i) => !res ? '' : res.win.includes(i) ? 'win' : res.lose.includes(i) ? 'lose' : '';
 
-function gameCard(g) {
+function gameCard(g, still) {
   const t = totals(g), res = result(g);
   const date = new Date(g.created).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const info = res ? 'Finished' : g.type === '14' ? `Round ${g.rounds.length + 1} of 9` : `Up to ${g.limit}`;
-  return `<button class="game" data-act="open" data-id="${esc(g.id)}"><div class="top"><div><b>${gameName(g)}</b><div class="date">${esc(date)}</div></div><span>${info}</span></div>
-    <div class="mini ${g.teams ? 'teams' : ''}">${ALL.map(i => `<div class="${mark(res, i)}"><span class="n">${esc(g.players[i])}</span><span class="s">${t[i]}</span></div>`).join('')}</div>${res && res.lost ? `<div class="who-lost">${esc(res.lost)}</div>` : ''}</button>`;
+  return `${still ? '<div class="game">' : `<button class="game" data-act="open" data-id="${esc(g.id)}">`}<div class="top"><div><b>${gameName(g)}</b><div class="date">${esc(date)}</div></div><span>${info}</span></div>
+    <div class="mini ${g.teams ? 'teams' : ''}">${ALL.map(i => `<div class="${mark(res, i)}"><span class="n">${esc(g.players[i])}</span><span class="s">${t[i]}</span></div>`).join('')}</div>${res && res.lost ? `<div class="who-lost">${esc(res.lost)}</div>` : ''}${still ? '</div>' : '</button>'}`;
 }
 
 function ate(r, i) {
@@ -315,7 +328,7 @@ function toast(msg, undo) {
   t.classList.toggle('has-undo', !!undo); t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show', 'has-undo'), undo ? 6000 : 2800);
 }
-let deleted = null;
+let deletedId = null;
 
 function heartSheet(i) {
   const g = game(), d = g.draft, max = 13 - sum(d.h) + d.h[i];
@@ -413,17 +426,26 @@ const actions = {
     closeSheet(); update(); toast('Last round is open again. Fix it and submit.');
   },
   rematch() { const g = game(); closeSheet(); createGame(g.type, [...g.players], g.teams, g.limit); },
-  askdelete() { openSheet(`<h2>Delete this game?</h2><p>You can't get it back.</p><div class="stack"><button class="secondary danger" data-act="delete">Delete</button><button class="secondary" data-act="close">Keep it</button></div>`); },
-  delete() { db.games = db.games.filter(g => g.id !== view.id); closeSheet(); save(); actions.home(); },
+  askdelete() { openSheet(`<h2>Delete this game?</h2><p>You can bring it back from Settings.</p><div class="stack"><button class="secondary danger" data-act="delete">Delete</button><button class="secondary" data-act="close">Keep it</button></div>`); },
+  delete() { const id = view.id; closeSheet(); actions.home(); actions.delgame({ id }); },
   delgame(d) {
-    deleted = db.games.find(g => g.id === d.id) || null;
-    if (!deleted) return;
-    db.games = db.games.filter(g => g !== deleted); update(); toast('Game deleted', true);
+    const g = db.games.find(x => x.id === d.id);
+    if (!g) return;
+    db.games = db.games.filter(x => x !== g);
+    db.trash = [{ ...g, deleted: Date.now() }, ...db.trash].slice(0, MAX_TRASH);
+    deletedId = g.id; update(); toast('Game deleted', true);
   },
-  undel() {
-    if (deleted && !db.games.some(g => g.id === deleted.id)) db.games.push(deleted);
-    deleted = null; update(); toast('Game is back');
+  undel() { actions.restore({ id: deletedId }); },
+  restore(d) {
+    const i = db.trash.findIndex(x => x.id === d.id);
+    if (i < 0) return;
+    const { deleted, ...g } = db.trash.splice(i, 1)[0];
+    if (!db.games.some(x => x.id === g.id)) db.games.push(g);
+    update(); toast(result(g) ? 'Game is back in History' : 'Game is back in Active');
   },
+  trash() { view = { name: 'trash' }; render(); },
+  askforever(d) { openSheet(`<h2>Delete forever?</h2><p>You can't get this one back.</p><div class="stack"><button class="secondary danger" data-act="forever" data-id="${esc(d.id)}">Delete forever</button><button class="secondary" data-act="close">Keep it</button></div>`); },
+  forever(d) { db.trash = db.trash.filter(g => g.id !== d.id); closeSheet(); update(); },
   pin() {
     const box = $('#pinBox'), add = box.value.split(/[,\n،]/);
     if (!add.some(n => n.trim())) return box.focus();
@@ -529,6 +551,9 @@ $('#importFile').addEventListener('change', async e => {
     const inc = cleanDb(raw), have = new Set(db.games.map(g => g.id));
     const fresh = inc.games.filter(g => !have.has(g.id) && have.add(g.id));
     db.games.push(...fresh);
+    const active = new Set(db.games.map(g => g.id)), binned = new Set();
+    db.trash = [...db.trash, ...inc.trash].filter(g => !active.has(g.id) && !binned.has(g.id) && binned.add(g.id))
+      .sort((x, y) => y.deleted - x.deleted).slice(0, MAX_TRASH);
     const known = new Set(db.names.map(n => n.toLowerCase()));
     const before = known.size - (cleanNames([...db.pinned, ...inc.pinned]).length - db.pinned.length);
     db.pinned = cleanNames([...db.pinned, ...inc.pinned]);
@@ -538,6 +563,17 @@ $('#importFile').addEventListener('change', async e => {
     toast(fresh.length ? `Added ${fresh.length} ${fresh.length > 1 ? 'games' : 'game'}` : newNames ? 'Names added' : 'You already have everything in this backup');
   } catch (err) { toast("This file isn't a Scores backup"); }
 });
+
+// On the Home Screen, iPhone can report a page shorter than the real screen,
+// which leaves an empty strip at the bottom. Use the real height instead.
+function fitScreen() {
+  const root = document.documentElement;
+  const gap = navigator.standalone === true && innerHeight > innerWidth ? screen.height - innerHeight : 0;
+  root.classList.toggle('ios-app', navigator.standalone === true);
+  root.style.setProperty('--gap', `${gap > 0 && gap < 120 ? gap : 0}px`);
+}
+fitScreen();
+addEventListener('resize', fitScreen);
 
 applyLook();
 render();
