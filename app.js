@@ -564,13 +564,18 @@ $('#importFile').addEventListener('change', async e => {
   } catch (err) { toast("This file isn't a Scores backup"); }
 });
 
-// On the Home Screen, iPhone can report a page shorter than the real screen,
-// which leaves an empty strip at the bottom. Use the real height instead.
+// On the Home Screen, iPhone can give a page that starts under the clock but stops
+// short of the real bottom, and it draws nothing below that. So never place anything
+// outside the page: only drop the spare space under the buttons when that happens.
 function fitScreen() {
-  const root = document.documentElement;
-  const gap = navigator.standalone === true && innerHeight > innerWidth ? screen.height - innerHeight : 0;
-  root.classList.toggle('ios-app', navigator.standalone === true);
-  root.style.setProperty('--gap', `${gap > 0 && gap < 120 ? gap : 0}px`);
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;height:env(safe-area-inset-top)';
+  document.body.append(probe);
+  const clock = probe.offsetHeight;
+  probe.remove();
+  const app = navigator.standalone === true;
+  document.documentElement.classList.toggle('under-clock', app && clock > 0);
+  document.documentElement.classList.toggle('short-page', app && clock > 0 && innerHeight > innerWidth && screen.height - innerHeight > 20);
 }
 fitScreen();
 addEventListener('resize', fitScreen);
@@ -578,5 +583,12 @@ addEventListener('resize', fitScreen);
 applyLook();
 render();
 // Keeps a copy of the app on the phone so it opens without internet.
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => { });
+if ('serviceWorker' in navigator) {
+  // A new version shows right away, unless the user is in the middle of something.
+  const updating = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (updating && ['home', 'pick'].includes(view.name) && !sheet.open) location.reload();
+  });
+  navigator.serviceWorker.register('./sw.js').catch(() => { });
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });

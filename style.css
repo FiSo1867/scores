@@ -310,13 +310,12 @@ button:not(:disabled):active { transform: var(--push); }
 .rank .how { color: var(--muted); text-align: right; white-space: nowrap; }
 .rank .s { font: 750 22px var(--round); text-align: right; padding-right: 16px; }
 
-/* iPhone Home Screen app: reach the real bottom, keep the title clear of the clock */
+/* iPhone Home Screen app */
+html { min-height: calc(100% + env(safe-area-inset-top)); }
 footer { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
-.ios-app #app { bottom: auto; height: calc(100% + var(--gap)); }
-.ios-app header { padding-top: calc(env(safe-area-inset-top) + 22px); }
-.ios-app dialog { margin-bottom: calc(-1 * var(--gap)); }
-.ios-app dialog::backdrop { bottom: calc(-1 * var(--gap, 0px)); }
-.ios-app #toast { bottom: calc(env(safe-area-inset-bottom) + 100px - var(--gap)); }
+.short-page footer { padding-bottom: 10px; }
+.short-page dialog { padding-bottom: 16px; }
+.under-clock header { padding-top: calc(env(safe-area-inset-top) + 30px); }
 
 /* deleted games */
 .trashed { background: var(--s1); border-radius: 22px; padding: 0 12px 11px; }
