@@ -464,3 +464,41 @@ main:has(.llist) .board { padding-bottom: 2px; }
 .now h2 { font: 750 21px/1.2 var(--round); }
 .now small { display: block; margin-top: 3px; color: var(--muted); font-size: 15px; }
 .now button { flex: none; min-height: 48px; padding: 0 8px; color: var(--muted); font-size: 14px; }
+
+/* Leekha: one number for each player, and every round on the board */
+main.fit { display: flex; flex-direction: column; }
+main.fit > * { flex: none; }
+main.fit .board { flex: 0 1 auto; min-height: 132px; display: flex; flex-direction: column; overflow: hidden; }
+main.fit .cols { flex: none; }
+.rlist { flex: 0 1 auto; min-height: 44px; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.rrow { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; width: 100%; min-height: 40px; border-top: 1px solid var(--line); font-size: 17px; font-variant-numeric: tabular-nums; text-align: center; }
+.rrow i { position: absolute; left: 8px; font: 600 13px var(--round); color: var(--muted); }
+.rrow .pen { position: absolute; right: 7px; width: 14px; height: 14px; color: var(--muted); }
+.rrow.fixing { background: var(--s2); box-shadow: inset 0 0 0 2px var(--green); border-radius: 10px; font-weight: 700; }
+main.fit .lhead { margin: 12px 2px 8px; gap: 10px; min-height: 30px; }
+.lhead .left { margin-left: auto; border: 1.5px solid var(--line); border-radius: 15px; padding: 3px 11px; font: 700 15px/1.4 var(--round); font-variant-numeric: tabular-nums; }
+.lhead .left.full { border-color: var(--green); color: var(--win); }
+.lhead .left.over { border-color: var(--red); color: var(--red); }
+.lhead button { min-height: 44px; margin: -8px 0; padding: 0 6px; color: var(--muted); font-size: 15px; }
+main.fit .lwrap .lrow { grid-template-columns: minmax(0, 1fr); padding: 0 8px; }
+.who1 > b { min-width: 0; }
+.who1 .num { min-width: 0; justify-content: flex-end; }
+.who1 .num.none { color: var(--muted); }
+.hnums.all { grid-template-columns: repeat(8, 1fr); gap: 8px 5px; }
+.hnums.all button { min-height: 40px; font-size: 18px; }
+.hnums.all .much { opacity: .42; }
+.hnums.all .fits { box-shadow: 0 0 0 2px var(--green); }
+
+/* every round on the board, in all three games */
+.fit .board.b-14 { min-height: 168px; }
+.fit .board.b-trix { min-height: 142px; }
+.fit .b-14 .s, .fit .b-trix .s { margin-bottom: 6px; }
+.rking { text-align: left; padding: 9px 9px 5px; border-top: 1px solid var(--line); font: 700 13px var(--round); color: var(--muted); }
+.rrow.x2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rrow.x4 { grid-template-columns: 58px repeat(4, minmax(0, 1fr)) 24px; font-size: 16px; }
+.rrow.x4 i { position: static; padding-left: 8px; text-align: left; }
+.rrow.x4 .pen { right: 7px; }
+.rrow.x2 i { left: 6px; font-size: 12px; }
+.rrow .pen { right: 3px; width: 12px; height: 12px; }
+.fit .lhead button { margin-left: auto; }
+.fit .lhead .left + button { margin-left: 0; }

@@ -18,6 +18,7 @@ const suit = k => `<svg class="suit" viewBox="0 0 24 24" aria-hidden="true"><pat
 const gem = k => `<svg class="suit gem" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[k]}" fill="url(#${'hd'.includes(k) ? 'shineRed' : 'shineBlack'})"/></svg>`;
 const line = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  pen: '<svg class="pen" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16.500 4l3.500 3.500L8.500 19z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
   back: line('<path d="M15 5l-7 7 7 7"/>'),
   brush: line('<path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 1.600-2.200-.5-1.500.4-2.800 2-2.800H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10z"/><path d="M7.500 12v.01M10 7.800v.01M15 7.800v.01"/>'),
   more: line('<path d="M12 5v.01M12 12v.01M12 19v.01"/>'),
@@ -36,7 +37,7 @@ const gameName = g => NAMES[g.type];
 /* ---------- scoring rules ---------- */
 function points(g, r) {
   if (g.type === 'trix') return trixPoints(g, r);
-  if (g.type === 'leekha') return ALL.map(i => r.h[i] + (r.q === i ? 13 : 0) + (r.d === i ? 10 : 0));
+  if (g.type === 'leekha') return r.p ? ALL.map(i => r.p[i] || 0) : ALL.map(i => r.h[i] + (r.q === i ? 13 : 0) + (r.d === i ? 10 : 0));
   return ALL.map(i => i === r.w ? -r.v / 5 : r.down[i] === null ? r.v : Math.ceil(r.down[i] * r.v / 100));
 }
 const WIN_BONUS = 100; // 14 only: taken off for every round won, once round 9 is over
@@ -115,7 +116,7 @@ function trixDraft(g) {
 }
 const eatDone = (g, e) => e.w !== null && (!e.x || g.teams || e.p !== null);
 const partDone = (g, r, part) => part === 't' ? r.t.length === 4 : EACH[part] ? sum(r[part]) === 13 : r[part].every(e => eatDone(g, e));
-const trixReady = g => g.draft.o !== null && !!g.draft.k && PARTS[g.draft.k].every(p => partDone(g, g.draft, p));
+const trixReady = (g, r = current(g)) => r.o !== null && !!r.k && PARTS[r.k].every(p => partDone(g, r, p));
 
 function cleanTrixRound(g, r, draft) {
   if (!r || typeof r !== 'object') return null;
@@ -173,15 +174,18 @@ function result(g) {
   const win = ALL.filter(i => t[i] === low);
   return { lose: high, win, won: `${join(win)} had the lowest score`, lost: `${join(high)} lost`, sub: `Lowest ${low}, highest ${top}` };
 }
-// Leekha hearts: ok[i] = the user typed a number for player i, at = whose turn it is to get one.
-// The others are worked out, because a round always has 13 hearts.
-function fillHearts(r) {
-  const open = ALL.filter(i => !r.ok[i]), left = 13 - sum(r.h.filter((_, i) => r.ok[i]));
-  open.forEach(i => { r.h[i] = open.length === 1 ? left : 0; });
-  return r;
-}
-const heartsDone = r => sum(r.h) === 13;
-const newDraft = type => type === 'leekha' ? { h: [0, 0, 0, 0], q: null, d: null, ok: [false, false, false, false], at: 0 } : { w: null, v: null, down: [null, null, null, null], ok: [false, false, false, false] };
+// Leekha: p[i] = how much player i ate (null = no number yet), at = whose list is open.
+// Rounds saved before this have h, q and d (hearts, queen, 10) instead. They stay like that until they are changed.
+const ROUND = 36;
+const given = r => sum(r.p.map(n => n || 0));
+const leekhaDone = r => r.p.every(n => n !== null) && given(r) === ROUND;
+// The round on the screen: an old one being fixed, or the one being played.
+const current = g => view.edit ? view.edit.r : g.draft;
+// A round the way it is saved, or null while something is missing.
+const asSaved = (g, r) => g.type === 'trix' ? cleanTrixRound(g, r) : cleanRound(g.type, r);
+const roundName = (g, n) => g.type === 'trix' ? `Kingdom ${Math.floor(n / kinds(g).length) + 1} · ${esc(g.players[g.rounds[n].o])}` : `Round ${n + 1}`;
+const fixBar = g => view.edit ? `<div class="lhead"><b>${roundName(g, view.edit.n)}</b><button data-act="rcancel">Cancel</button></div>` : '';
+const newDraft = type => type === 'leekha' ? { p: [null, null, null, null], at: null } : { w: null, v: null, down: [null, null, null, null], ok: [false, false, false, false] };
 
 /* ---------- saved data (phone only) ---------- */
 const KEY = 'cardscore.v1';
@@ -189,17 +193,19 @@ const okSeat = n => n === null || isInt(n, 0, 3);
 
 function cleanRound(type, r, draft) {
   if (!r || typeof r !== 'object') return null;
+  if (type === 'leekha' && Array.isArray(r.p)) {
+    if (r.p.length !== 4 || !r.p.every(n => isInt(n, 0, ROUND) || (draft && n === null))) return null;
+    if (!draft) return leekhaDone(r) ? { p: [...r.p] } : null;
+    return { p: [...r.p], at: isInt(r.at, 0, 3) ? r.at : null };
+  }
   if (type === 'leekha') {
     if (!Array.isArray(r.h) || r.h.length !== 4 || !r.h.every(n => isInt(n, 0, 13)) || sum(r.h) > 13 || !okSeat(r.q) || !okSeat(r.d)) return null;
     if (!draft && (sum(r.h) !== 13 || r.q === null || r.d === null)) return null;
     const out = { h: [...r.h], q: r.q, d: r.d };
-    if (draft) {
-      const ok = Array.isArray(r.ok) ? ALL.map(i => r.ok[i] === true) : ALL.map(i => heartsDone(r) ? i < 3 : r.h[i] > 0);
-      out.ok = ok.every(Boolean) ? [true, true, true, false] : ok;
-      fillHearts(out);
-      out.at = isInt(r.at, 0, 3) ? r.at : heartsDone(out) ? null : out.ok.indexOf(false);
-    }
-    return out;
+    if (!draft) return out;
+    // a round that was half filled in the old way: keep the players whose number is certain
+    const whole = sum(r.h) === 13, sure = r.q !== null && r.d !== null, pts = ALL.map(i => r.h[i] + (r.q === i ? 13 : 0) + (r.d === i ? 10 : 0));
+    return { p: ALL.map(i => sure && (whole || (Array.isArray(r.ok) && r.ok[i] === true)) ? pts[i] : null), at: null };
   }
   if (!okSeat(r.w) || ![null, 100, 150, 200].includes(r.v) || !Array.isArray(r.down) || r.down.length !== 4 || !r.down.every(n => n === null || isInt(n, 0, 999))) return null;
   if (!draft && (r.w === null || r.v === null)) return null;
@@ -343,18 +349,18 @@ const screens = {
   },
 
   game() {
-    const g = game(), res = result(g), n = g.rounds.length;
-    if (g.type === 'trix') return trixScreen(g, res);
-    const sub = g.type === '14' ? (res ? 'Finished' : `Round ${n + 1} of 9`) : `Up to ${g.limit}${res ? '' : ` · Round ${n + 1}`}`;
+    const g = game(), over = result(g), res = view.edit ? null : over, n = g.rounds.length, L = g.type === 'leekha';
+    if (g.type === 'trix') return trixScreen(g, res, over);
+    const sub = g.type === '14' ? (over ? 'Finished' : `Round ${n + 1} of 9`) : `Up to ${g.limit}${over ? ' · Finished' : ` · Round ${n + 1}`}`;
     const t = totals(g);
-    const tied = g.type === 'leekha' && !res && Math.max(...t) >= g.limit;
-    return headBar(gameName(g), sub, btn('home', ICON.back, 'Back to games'), btn('menu', ICON.more, 'Game options')) + `<main>
+    const tied = L && !res && !view.edit && Math.max(...t) >= g.limit;
+    return headBar(gameName(g), sub, btn('home', ICON.back, 'Back to games'), btn('menu', ICON.more, 'Game options')) + `<main class="fit">
       ${g.type === '14' ? `<div class="bar9" aria-hidden="true">${Array.from({ length: 9 }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>` : ''}
       ${board(g, t, res)}
       ${tied ? '<p class="notice">Tied at the top. Keep playing until one is higher.</p>' : ''}
       ${res ? `<div class="result">${g.type === '14' ? '' : `<div class="fan" aria-hidden="true">${FAN.leekha}</div>`}${g.type === '14' ? `<h2 class="won">${esc(res.won)}</h2>${res.lost ? `<h2 class="lost">${esc(res.lost)}</h2>` : ''}` : `<h2 class="lost">${esc(res.lost)}</h2><h3>${esc(res.won)}</h3>`}<p>${esc(res.sub)}</p>${g.type === '14' ? ranking(g) : ''}</div>` : g.type === 'leekha' ? leekhaEntry(g) : entry14(g)}
       </main><footer>${res ? `<div class="stack"><button class="primary" data-act="rematch">Rematch</button><button class="secondary" data-act="home">All games</button></div>`
-        : g.type === 'leekha' && g.draft.at !== null ? heartPad(g) : `<button class="primary" data-act="submit" ${ready(g) ? '' : 'disabled'}>${submitText(g)}</button>`}</footer>`;
+        : L && current(g).at !== null ? eatPad(g) : `<button class="primary" data-act="submit" ${ready(g) ? '' : 'disabled'}>${submitText(g)}</button>`}</footer>`;
   }
 };
 
@@ -377,36 +383,37 @@ function gameCard(g, still) {
     <div class="mini ${g.type === 'trix' && g.teams ? 'two' : g.teams ? 'teams' : ''}">${t.map((_, i) => `<div class="${mark(res, i)}"><span class="n">${esc(g.type === 'trix' ? sideName(g, i) : g.players[i])}</span><span class="s">${t[i]}</span></div>`).join('')}</div>${res && res.lost ? `<div class="who-lost">${esc(res.lost)}</div>` : ''}${still ? '</div>' : '</button>'}`;
 }
 
-function ate(r, i) {
-  return [r.h[i] ? `<span>${gem('h')} ${r.h[i]}</span>` : '', r.q === i ? `<span>Q${gem('s')}</span>` : '', r.d === i ? `<span>10${gem('d')}</span>` : ''].filter(Boolean).join(' ');
-}
-
 function board(g, t, res) {
-  const last = g.rounds[g.rounds.length - 1], w = wins(g), lp = last && points(g, last);
-  const signed = n => n > 0 ? '+' + n : n;
-  return `<section class="board" aria-label="Scores"><div class="cols ${g.teams ? 'teams' : ''}">${ALL.map(i => {
+  const w = wins(g);
+  return `<section class="board b-${g.type}" aria-label="Scores"><div class="cols ${g.teams ? 'teams' : ''}">${ALL.map(i => {
     const pct = g.limit ? Math.min(100, t[i] / g.limit * 100) : 0;
     return `<div class="p ${mark(res, i)}">${g.type === '14' ? `<div class="wins">${w[i] ? 'Won ' + w[i] : ''}</div>` : ''}
       <div class="n">${esc(g.players[i])}</div><div class="s ${String(t[i]).length > 3 ? 'long' : ''}">${t[i]}</div>
       ${g.limit ? `<div class="bar"><i class="${pct >= 80 ? 'hot' : ''}" style="width:${pct}%"></i></div>` : ''}
-      <div class="last">${!last ? '' : g.type === 'leekha' ? ate(last, i) : signed(lp[i])}</div></div>`;
+      </div>`;
   }).join('')}</div>
-  ${g.rounds.length ? `<button class="toggle" data-act="rounds" aria-expanded="${!!view.rounds}">${view.rounds ? 'Hide rounds' : 'Show all rounds'}</button>` : '<div style="height:10px"></div>'}
-  ${view.rounds && g.rounds.length ? `<table class="rounds">${g.rounds.map((r, n) => `<tr>${points(g, r).map((p, i) => `<td class="${p < 0 ? 'neg' : ''}">${i ? '' : `<span class="r">${n + 1}</span>`}${signed(p)}</td>`).join('')}</tr>`).join('')}</table>` : ''}</section>`;
+  ${roundList(g)}</section>`;
+}
+
+// Every round, always on the board. Tapping one opens it to be fixed.
+function roundList(g) {
+  if (!g.rounds.length) return '<div style="height:10px"></div>';
+  const X = g.type === 'trix', per = X ? kinds(g).length : 0;
+  return `<div class="rlist">${g.rounds.map((r, n) => {
+    const name = X ? { h: 'King', c: 'Collect' }[r.k] || KIND[r.k][0] : n + 1;
+    return `${X && n % per === 0 ? `<div class="rking">${roundName(g, n)}</div>` : ''}<button class="rrow ${X ? g.teams ? 'x2' : 'x4' : ''} ${view.edit && view.edit.n === n ? 'fixing' : ''}" data-act="redit" data-n="${n}" aria-label="${X ? KIND[r.k][0] : 'Round ' + name}, tap to fix it"><i>${name}</i>${points(g, r).map(p => `<span class="${X ? p > 0 ? 'neg' : '' : p < 0 ? 'neg' : ''}">${g.type === 'leekha' ? p : plus(p)}</span>`).join('')}${ICON.pen}</button>`;
+  }).join('')}</div>`;
 }
 
 function leekhaEntry(g) {
-  const d = g.draft, done = heartsDone(d), left = 13 - sum(d.h), pts = points(g, d);
-  const pill = (txt, open) => `<span class="${open ? '' : 'given'}">${txt}</span>`;
-  const one = (i, k, txt, name) => `<button class="lc ${k === 'd' ? 'red' : ''} ${d[k] !== null && d[k] !== i ? 'taken' : ''}" data-act="lcard" data-k="${k}" data-i="${i}" ${press(d[k] === i)} aria-label="${esc(g.players[i])} ate the ${name}">${txt}</button>`;
-  return `<div class="lhead"><b>Round ${g.rounds.length + 1}</b><div class="pills" aria-label="Left to give">${pill(`${gem('h')} ${left}`, left)}${pill('Q' + gem('s'), d.q === null)}${pill('10' + gem('d'), d.d === null)}</div></div>
-    <div class="llist ${g.teams ? 'byteam' : ''}">${ALL.map(i => `<div class="lwrap" data-i="${i}"><div class="lall" aria-hidden="true"><span>All 36</span><span>All 36</span></div><div class="lrow ${d.at === i ? 'turn' : ''}"><button class="who1" data-act="lpick" data-i="${i}" aria-label="${esc(g.players[i])}, ${d.ok[i] || done ? d.h[i] : 'no'} hearts, tap to change"><span><b>${esc(g.players[i])}</b><small>${pts[i] ? '+' + pts[i] : '0'}</small></span><span class="num">${gem('h')}${d.ok[i] || done ? d.h[i] : '–'}</span></button>
-      ${one(i, 'q', 'Q' + gem('s'), 'queen of spades')}${one(i, 'd', '10' + gem('d'), '10 of diamonds')}</div></div>`).join('')}</div>`;
+  const d = current(g), left = ROUND - given(d), n = view.edit ? view.edit.n : g.rounds.length;
+  return `<div class="lhead"><b>Round ${n + 1}</b><span class="left ${left < 0 ? 'over' : left ? '' : 'full'}" role="status">${left < 0 ? `${-left} too many` : `${left} left of ${ROUND}`}</span>${view.edit ? '<button data-act="rcancel">Cancel</button>' : ''}</div>
+    <div class="llist ${g.teams ? 'byteam' : ''}">${ALL.map(i => `<div class="lwrap" data-i="${i}"><div class="lall" aria-hidden="true"><span>All 36</span><span>All 36</span></div><div class="lrow ${d.at === i ? 'turn' : ''}"><button class="who1" data-act="lpick" data-i="${i}" aria-expanded="${d.at === i}" aria-label="${esc(g.players[i])}, ${d.p[i] === null ? 'no number yet' : d.p[i]}, tap to choose"><b>${esc(g.players[i])}</b><span class="num ${d.p[i] === null ? 'none' : ''}">${d.p[i] === null ? '–' : d.p[i]}</span></button></div></div>`).join('')}</div>`;
 }
 
 function entry14(g) {
-  const d = g.draft, pts = d.w !== null && d.v ? points(g, d) : null;
-  return `<p class="label">Who won this round?</p><div class="who">${ALL.map(i => `<button data-act="won" data-i="${i}" ${press(d.w === i)}>${esc(g.players[i])}</button>`).join('')}</div>
+  const d = current(g), pts = d.w !== null && d.v ? points(g, d) : null;
+  return `${fixBar(g)}<p class="label">Who won this round?</p><div class="who">${ALL.map(i => `<button data-act="won" data-i="${i}" ${press(d.w === i)}>${esc(g.players[i])}</button>`).join('')}</div>
     ${d.w === null ? '' : `<p class="label">Won with</p><div class="seg">${[100, 150, 200].map(v => `<button data-act="value" data-v="${v}" ${press(d.v === v)}>${v}</button>`).join('')}</div>`}
     ${!pts ? '' : `<p class="label">Were the others down?</p><div class="others">${ALL.filter(i => i !== d.w).map(i => `<div class="other"><div class="row"><b>${esc(g.players[i])}</b><small>${d.ok[i] ? '+' + pts[i] : 'Choose one'}</small></div>
       <div class="seg"><button data-act="notdown" data-i="${i}" ${press(d.ok[i] && d.down[i] === null)}>Not down</button><button data-act="down" data-i="${i}" ${press(d.down[i] !== null)}>${d.down[i] === null ? 'Down' : 'Down: ' + d.down[i]}</button></div></div>`).join('')}</div>`}`;
@@ -414,26 +421,21 @@ function entry14(g) {
 
 /* ---------- Trix screens ---------- */
 const plus = n => n > 0 ? '+' + n : String(n).replace('-', '−');
-function trixScreen(g, res) {
-  const t = totals(g), sure = !res && sureWinner(g), last = g.rounds[g.rounds.length - 1], lp = last && points(g, last), d = g.draft;
-  const sub = res ? 'Finished' : `Kingdom ${kingdomAt(g) + 1} · ${esc(g.players[d.o])}`;
-  return headBar('Trix', sub, btn('home', ICON.back, 'Back to games'), btn('menu', ICON.more, 'Game options')) + `<main>
-    <section class="board" aria-label="Scores"><div class="cols ${g.teams ? 'two' : ''}">${t.map((n, s) => `<div class="p ${mark(res, s)}"><div class="n">${esc(sideName(g, s))}</div><div class="s ${!g.teams && String(n).length > 3 ? 'long' : ''}">${plus(n).replace('+', '')}</div><div class="last">${last ? plus(lp[s]) : ''}</div></div>`).join('')}</div>
-    ${g.rounds.length ? `<button class="toggle" data-act="rounds" aria-expanded="${!!view.rounds}">${view.rounds ? 'Hide games' : 'Show all games'}</button>` : '<div style="height:10px"></div>'}
-    ${view.rounds && g.rounds.length ? trixTable(g) : ''}</section>
+function trixScreen(g, res, over) {
+  const t = totals(g), sure = !res && !view.edit && sureWinner(g);
+  const sub = over ? 'Finished' : `Kingdom ${kingdomAt(g) + 1} · ${esc(g.players[g.draft.o])}`;
+  return headBar('Trix', sub, btn('home', ICON.back, 'Back to games'), btn('menu', ICON.more, 'Game options')) + `<main class="fit">
+    <section class="board b-trix" aria-label="Scores"><div class="cols ${g.teams ? 'two' : ''}">${t.map((n, s) => `<div class="p ${mark(res, s)}"><div class="n">${esc(sideName(g, s))}</div><div class="s ${!g.teams && String(n).length > 3 ? 'long' : ''}">${plus(n).replace('+', '')}</div></div>`).join('')}</div>
+    ${roundList(g)}</section>
     ${sure ? `<div class="notice sure"><span>${esc(sideName(g, sure.s))} already won</span><button class="secondary" data-act="endgame">End game</button></div>` : ''}
     ${res ? `<div class="result"><div class="fan" aria-hidden="true">${FAN.trix}</div><h2 class="won">${esc(res.won)}</h2>${res.lost ? `<h2 class="lost">${esc(res.lost)}</h2>` : ''}<p>${esc(res.sub)}</p></div>` : trixEntry(g)}
     </main><footer>${res ? `<div class="stack"><button class="primary" data-act="rematch">Rematch</button>${trixOver(g) ? '' : '<button class="secondary" data-act="goon">Keep playing this game</button>'}<button class="secondary" data-act="home">All games</button></div>`
       : `<button class="primary" data-act="submit" ${trixReady(g) ? '' : 'disabled'}>${trixText(g)}</button>`}</footer>`;
 }
-function trixTable(g) {
-  const per = kinds(g).length;
-  return `<table class="rounds trixr">${g.rounds.map((r, n) => `${n % per ? '' : `<tr><th colspan="${sides(g).length + 1}">Kingdom ${n / per + 1} · ${esc(g.players[r.o])}</th></tr>`}<tr><td class="g">${{ h: 'King', c: 'Collect' }[r.k] || KIND[r.k][0]}</td>${points(g, r).map(p => `<td class="${p > 0 ? 'neg' : ''}">${plus(p)}</td>`).join('')}</tr>`).join('')}</table>`;
-}
 function trixText(g) {
-  const d = g.draft, left = (n, word) => `${n} ${word}${n === 1 ? '' : 's'} left to give`;
+  const d = current(g), left = (n, word) => `${n} ${word}${n === 1 ? '' : 's'} left to give`;
   if (!d.k) return 'Choose a game';
-  if (trixReady(g)) return 'Submit game';
+  if (trixReady(g)) return view.edit ? 'Save this game' : 'Submit game';
   const part = PARTS[d.k].find(p => !partDone(g, d, p));
   if (part === 't') return `Who finished ${['first', 'second', 'third', 'last'][d.t.length]}?`;
   if (EACH[part]) return left(13 - sum(d[part]), part === 'd' ? 'diamond' : 'collection');
@@ -441,9 +443,9 @@ function trixText(g) {
   return e.w !== null ? `Who gets the +${EAT[part]}?` : part === 'h' ? 'Who ate the king?' : left(d.q.filter(x => x.w === null).length, 'queen');
 }
 function trixEntry(g) {
-  const d = g.draft, started = inKingdom(g).length > 0;
+  const d = current(g), started = inKingdom(g).length > 0;
   const free = 4 - ownersUsed(g).length;
-  const head = d.k ? `<div class="now">${pics(d.k)}<div><h2>${KIND[d.k][0]}</h2><small>${KIND[d.k][1]}</small></div>${kindsLeft(g).length > 1 ? '<button data-act="tback">Change game</button>' : ''}</div>`
+  const head = d.k ? `${fixBar(g)}<div class="now">${pics(d.k)}<div><h2>${KIND[d.k][0]}</h2><small>${KIND[d.k][1]}</small></div>${!view.edit && kindsLeft(g).length > 1 ? '<button data-act="tback">Change game</button>' : ''}</div>`
     : `<div class="labelrow"><p class="prompt">${esc(g.players[d.o])}, choose a game</p>${!started && free > 1 ? '<button data-act="tchange">Change player</button>' : ''}</div>`;
   if (!d.k) return head + `<div class="tiles kinds ${g.complex ? '' : 'three'}">${kinds(g).map(k => {
     const gone = !kindsLeft(g).includes(k);
@@ -456,11 +458,11 @@ function trixEntry(g) {
   }).join('') + (trixReady(g) ? `<p class="label">This game</p><div class="sumup">${points(g, d).map((p, s) => `<div><span>${esc(sideName(g, s))}</span><b class="${p > 0 ? 'neg' : ''}">${plus(p)}</b></div>`).join('')}</div>` : '');
 }
 const placeTiles = g => `<p class="note">Tap the players in the order they finished</p><div class="tiles">${ALL.map(i => {
-  const at = g.draft.t.indexOf(i);
+  const at = current(g).t.indexOf(i);
   return `<button class="tile" data-act="tplace" data-i="${i}" ${press(at >= 0)}><div class="row"><span>${esc(g.players[i])}</span><span>${at < 0 ? '' : '+' + PLACE[at]}</span></div><div class="got">${at < 0 ? 'Still playing' : ['1st', '2nd', '3rd', '4th'][at]}</div></button>`;
 }).join('')}</div>`;
-const countTiles = (g, part) => `<p class="note">${part === 'd' ? 'Who ate diamonds?' : 'How many collections?'} ${sum(g.draft[part]) < 13 ? `${13 - sum(g.draft[part])} left` : 'All 13 given'}</p><div class="tiles">${sides(g).map(s => {
-  const n = g.draft[part][s];
+const countTiles = (g, part) => `<p class="note">${part === 'd' ? 'Who ate diamonds?' : 'How many collections?'} ${sum(current(g)[part]) < 13 ? `${13 - sum(current(g)[part])} left` : 'All 13 given'}</p><div class="tiles">${sides(g).map(s => {
+  const n = current(g)[part][s];
   return `<button class="tile" data-act="tcount" data-k="${part}" data-i="${s}"><div class="row"><span>${esc(sideName(g, s))}</span></div><div class="got">${n ? `<b>${n}</b> −${n * EACH[part]}` : 'None'}</div></button>`;
 }).join('')}</div>`;
 function eatBox(g, part, e, n) {
@@ -474,7 +476,7 @@ function eatBox(g, part, e, n) {
     ${!e.x ? '' : e.w === null ? '<p class="gets">Tap who ate it</p>' : g.teams ? '' : `<div class="gets"><span>${e.p === null ? `Now tap who gets the +${val}` : e.p < 0 ? `No one gets the +${val}` : ''}</span>${e.p === null || e.p < 0 ? `<button class="dbl" data-act="tplus" ${at} data-v="-1" ${press(e.p === -1)}>No one</button>` : ''}</div>`}</div>`;
 }
 function countSheet(part, s) {
-  const g = game(), a = g.draft[part], max = g.teams ? 13 : 13 - sum(a) + a[s];
+  const g = game(), a = current(g)[part], max = g.teams ? 13 : 13 - sum(a) + a[s];
   if (!max) return toast('All 13 are already given');
   openSheet(`<h2>${esc(sideName(g, s))}</h2><p>${part === 'd' ? 'How many diamonds?' : 'How many collections?'}</p><div class="nums">${Array.from({ length: 14 }, (_, n) => `<button data-act="tset" data-k="${part}" data-i="${s}" data-v="${n}" ${n > max ? 'disabled' : ''} ${press(a[s] === n)}>${n}</button>`).join('')}</div>
     ${g.teams ? '<p>The other team gets the rest</p>' : `<button class="primary" data-act="tset" data-k="${part}" data-i="${s}" data-v="${max}">All that are left (${max})</button>`}`);
@@ -484,20 +486,23 @@ function sureSheet(g) {
   openSheet(`<h2 class="wontxt">${esc(sideName(g, w.s))} won!</h2><p>No one can catch up anymore. The lead is ${w.lead}, and the most anyone can still gain is ${w.left}.</p><div class="stack"><button class="primary" data-act="endgame">OK, end the game</button><button class="secondary" data-act="close">Keep playing</button></div>`);
 }
 
-// The numbers sit where Submit goes, and move from player to player by themselves.
-function heartPad(g) {
-  const d = g.draft, i = d.at, rest = heartsDone(d) && !d.ok[i];
-  const max = 13 - sum(d.h.filter((_, n) => n !== i && d.ok[n]));
-  return `<div class="hpad"><div class="row"><p>${rest ? `${esc(g.players[i])} gets what's left` : `Hearts for <b>${esc(g.players[i])}</b>`}</p>${d.ok.includes(true) ? '<button data-act="lclear">Start again</button>' : ''}</div>
-    <div class="hnums">${Array.from({ length: 14 }, (_, n) => `<button data-act="lnum" data-v="${n}" ${(rest ? n !== d.h[i] : n > max) ? 'disabled' : ''} ${press((d.ok[i] || rest) && d.h[i] === n)}>${n}</button>`).join('')}</div></div>`;
+// The list from 0 to 36 for the player whose turn it is to get a number.
+function eatPad(g) {
+  const d = current(g), i = d.at, rest = ROUND - given(d) + (d.p[i] || 0), last = ALL.every(x => x === i || d.p[x] !== null);
+  return `<div class="hpad"><div class="row"><p>How much did <b>${esc(g.players[i])}</b> eat?</p><button data-act="lclose">Close</button></div>
+    <div class="hnums all">${Array.from({ length: ROUND + 1 }, (_, n) => `<button class="${n > rest ? 'much' : last && n === rest ? 'fits' : ''}" data-act="lnum" data-v="${n}" ${press(d.p[i] === n)}>${n}</button>`).join('')}</div></div>`;
 }
 
-const ready = g => g.type === 'trix' ? trixReady(g) : g.type === 'leekha' ? sum(g.draft.h) === 13 && g.draft.q !== null && g.draft.d !== null : g.draft.w !== null && g.draft.v !== null && unanswered(g) < 0;
-const unanswered = g => ALL.findIndex(i => i !== g.draft.w && !g.draft.ok[i]);
+const ready = g => g.type === 'trix' ? trixReady(g) : g.type === 'leekha' ? leekhaDone(current(g)) : current(g).w !== null && current(g).v !== null && unanswered(g) < 0;
+const unanswered = g => ALL.findIndex(i => i !== current(g).w && !current(g).ok[i]);
 function submitText(g) {
-  if (ready(g)) return 'Submit round';
-  if (g.type === '14') return g.draft.w === null ? 'Choose the winner' : g.draft.v === null ? 'Choose 100, 150 or 200' : `Was ${esc(g.players[unanswered(g)])} down?`;
-  return g.draft.q === null ? 'Who ate the queen?' : 'Who ate the 10?';
+  if (g.type === 'leekha') {
+    const d = current(g), none = d.p.filter(n => n === null).length, left = ROUND - given(d);
+    if (ready(g)) return `Save round ${view.edit ? view.edit.n + 1 : g.rounds.length + 1}`;
+    return none === 4 ? 'Tap a name to start' : left < 0 ? `${-left} too many` : none ? `${none} ${none > 1 ? 'players' : 'player'} left` : `${left} points left`;
+  }
+  if (ready(g)) return view.edit ? `Save round ${view.edit.n + 1}` : 'Submit round';
+  return current(g).w === null ? 'Choose the winner' : current(g).v === null ? 'Choose 100, 150 or 200' : `Was ${esc(g.players[unanswered(g)])} down?`;
 }
 
 let lastScreen = '';
@@ -505,9 +510,13 @@ function render() {
   if (view.name === 'game' && !game()) view = { name: 'home', tab: 'active' };
   const id = view.name + (view.id || ''), same = id === lastScreen;
   const scroll = same && $('main') ? $('main').scrollTop : 0;
+  const old = same && $('.rlist'), was = old && { at: old.scrollTop, n: old.children.length, h: old.clientHeight };
   const f = document.activeElement && document.activeElement.dataset, focus = same && f && f.act ? { ...f } : null;
   $('#app').innerHTML = screens[view.name]();
   $('main').scrollTop = scroll;
+  const list = $('.rlist'), fixing = list && list.querySelector('.fixing');
+  if (fixing) list.scrollTop = fixing.offsetTop - list.offsetTop - (list.clientHeight - fixing.offsetHeight) / 2;
+  else if (list) list.scrollTop = was && was.n === list.children.length && was.h === list.clientHeight ? was.at : list.scrollHeight;
   if (!same) {
     $('main').classList.add('enter');
     if ($('#toast').classList.contains('has-undo')) $('#toast').classList.remove('show', 'has-undo');
@@ -545,7 +554,7 @@ function toast(msg, undo) {
 let deletedId = null;
 
 function padSheet() {
-  const g = game(), v = g.draft.v, n = pad.text === '' ? null : Number(pad.text);
+  const g = game(), v = current(g).v, n = pad.text === '' ? null : Number(pad.text);
   const note = v === 100 ? 'Added as it is' : `Multiplied by ${v / 100}${n === null ? '' : ` = ${Math.ceil(n * v / 100)}`}`;
   openSheet(`<h2>${esc(g.players[pad.i])}</h2><p>${note}</p><div class="display">${pad.text || '0'}</div><div class="pad">
     ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => `<button data-act="key" data-v="${k}">${k}</button>`).join('')}<button data-act="key" data-v="C" aria-label="Clear">C</button><button data-act="key" data-v="0">0</button><button data-act="key" data-v="del" aria-label="Delete last number">⌫</button></div>
@@ -603,7 +612,7 @@ const actions = {
   clearnames() { setup.players = ['', '', '', '']; render(); },
   start() { createGame(setup.type, setup.players.map(p => p.trim()), setup.teams, setup.limit, setup.complex); },
 
-  towner(d) { game().draft.o = Number(d.i); closeSheet(); update(); },
+  towner(d) { current(game()).o = Number(d.i); closeSheet(); update(); },
   tchange() {
     const g = game(), used = ownersUsed(g);
     openSheet(`<h2>Who has Kingdom ${kingdomAt(g) + 1}?</h2><div class="stack" style="margin-top:16px">${ALL.filter(i => !used.includes(i)).map(i => `<button class="secondary" data-act="towner" data-i="${i}">${esc(g.players[i])}</button>`).join('')}</div>`);
@@ -612,21 +621,21 @@ const actions = {
   tback() { const g = game(); g.draft = blank(g, g.draft.o, null); update(); },
   tcount(d) { countSheet(d.k, Number(d.i)); },
   tset(d) {
-    const g = game(), a = g.draft[d.k], i = Number(d.i), n = Number(d.v);
+    const g = game(), a = current(g)[d.k], i = Number(d.i), n = Number(d.v);
     a[i] = n; if (g.teams) a[1 - i] = 13 - n;
     closeSheet(); update();
   },
   tate(d) {
-    const g = game(), e = g.draft[d.k][Number(d.n)], s = Number(d.v);
+    const g = game(), e = current(g)[d.k][Number(d.n)], s = Number(d.v);
     // Doubled without teams: the first tap is who ate it (red), the next is who gets the points (green).
     if (e.x && !g.teams && e.w !== null && e.w !== s) e.p = e.p === s ? null : s;
     else { e.w = e.w === s ? null : s; e.p = null; }
     update();
   },
-  tdouble(d) { const e = game().draft[d.k][Number(d.n)]; e.x = !e.x; e.p = null; update(); },
-  tplus(d) { const e = game().draft[d.k][Number(d.n)], v = Number(d.v); e.p = e.p === v ? null : v; update(); },
+  tdouble(d) { const e = current(game())[d.k][Number(d.n)]; e.x = !e.x; e.p = null; update(); },
+  tplus(d) { const e = current(game())[d.k][Number(d.n)], v = Number(d.v); e.p = e.p === v ? null : v; update(); },
   tplace(d) {
-    const r = game().draft, i = Number(d.i), at = r.t.indexOf(i);
+    const r = current(game()), i = Number(d.i), at = r.t.indexOf(i);
     if (at >= 0) r.t = r.t.slice(0, at);
     else { r.t.push(i); if (r.t.length === 3) r.t.push(ALL.find(x => !r.t.includes(x))); }
     update();
@@ -634,36 +643,55 @@ const actions = {
   endgame() { const g = game(); g.ended = true; closeSheet(); update(); $('main').scrollTop = 0; },
   goon() { game().ended = false; update(); },
 
-  rounds() { view.rounds = !view.rounds; render(); },
-  // Leekha: everything a player ate is pressed next to their name
-  lpick(d) { const r = game().draft, i = Number(d.i); r.at = r.at === i && heartsDone(r) ? null : i; update(); },
+  // Leekha: tap a name, pick a number, and the next player without one opens
+  lpick(d) { const r = current(game()), i = Number(d.i); r.at = r.at === i ? null : i; update(); },
+  lclose() { current(game()).at = null; padClosed = Date.now(); update(); },
   lnum(d) {
-    const r = game().draft, i = r.at;
-    if (!heartsDone(r) || r.ok[i]) { r.h[i] = Number(d.v); r.ok[i] = true; fillHearts(r); }
-    r.at = heartsDone(r) ? null : [1, 2, 3].map(n => (i + n) % 4).find(n => !r.ok[n]);
+    const r = current(game()), i = r.at;
+    if (i === null) return;
+    r.p[i] = Number(d.v);
+    const next = [1, 2, 3].map(n => (i + n) % 4).find(n => r.p[n] === null);
+    r.at = next === undefined ? null : next;
     if (r.at === null) padClosed = Date.now();
     update();
   },
   // Swiping a line gives that player everything. Swiping the same line again takes it back.
   lall(d) {
-    const g = game(), i = Number(d.i), had = points(g, g.draft)[i] === 36;
-    g.draft = newDraft('leekha');
-    if (!had) { Object.assign(g.draft, { q: i, d: i, at: null }); g.draft.h[i] = 13; g.draft.ok[i] = true; padClosed = Date.now(); }
+    const g = game(), r = current(g), i = Number(d.i), had = r.p[i] === ROUND && leekhaDone(r);
+    r.p = ALL.map(x => had ? null : x === i ? ROUND : 0); r.at = null; padClosed = Date.now();
     update(); toast(had ? 'Cleared' : `${g.players[i]} takes all 36`);
   },
-  lclear() { const r = game().draft; r.h = [0, 0, 0, 0]; r.ok = [false, false, false, false]; r.at = 0; update(); },
-  lcard(d) { const r = game().draft, i = Number(d.i); r[d.k] = r[d.k] === i ? null : i; update(); },
+  // Fixing an old round happens on a copy in view.edit, so the round being played is never touched.
+  redit(d) {
+    const g = game(), n = Number(d.n), e = view.edit, old = g.rounds[n];
+    if (e && e.n === n) return closeSheet();
+    if (e && JSON.stringify(asSaved(g, e.r)) !== e.was) { closeSheet(); return toast(g.type === 'trix' ? 'Save this game first, or cancel it' : `Save round ${e.n + 1} first, or cancel it`); }
+    const r = g.type === 'trix' ? cleanTrixRound(g, old, true) : g.type === '14' ? cleanRound('14', { ...old, ok: [true, true, true, true] }, true) : { p: points(g, old), at: null };
+    view.edit = { n, r, was: JSON.stringify(asSaved(g, r)) };
+    closeSheet(); render(); $('main').scrollTop = 0;
+  },
+  rcancel() { view.edit = null; render(); $('main').scrollTop = 0; },
 
-  won(d) { const r = game().draft; const i = Number(d.i); if (r.w !== null && r.w !== i) { r.down[r.w] = null; r.ok[r.w] = false; } r.w = i; r.down[i] = null; r.ok[i] = false; update(); },
-  value(d) { game().draft.v = Number(d.v); update(); $('.others').scrollIntoView({ block: 'end', behavior: 'smooth' }); },
-  notdown(d) { const r = game().draft, i = Number(d.i); r.down[i] = null; r.ok[i] = true; update(); },
-  down(d) { const i = Number(d.i), n = game().draft.down[i]; pad = { i, text: n === null ? '' : String(n) }; padSheet(); },
+  won(d) { const r = current(game()); const i = Number(d.i); if (r.w !== null && r.w !== i) { r.down[r.w] = null; r.ok[r.w] = false; } r.w = i; r.down[i] = null; r.ok[i] = false; update(); },
+  value(d) { current(game()).v = Number(d.v); update(); $('.others').scrollIntoView({ block: 'end', behavior: 'smooth' }); },
+  notdown(d) { const r = current(game()), i = Number(d.i); r.down[i] = null; r.ok[i] = true; update(); },
+  down(d) { const i = Number(d.i), n = current(game()).down[i]; pad = { i, text: n === null ? '' : String(n) }; padSheet(); },
   key(d) { padKey(d.v); },
-  padok() { const r = game().draft; r.down[pad.i] = Number(pad.text); r.ok[pad.i] = true; closeSheet(); update(); },
+  padok() { const r = current(game()); r.down[pad.i] = Number(pad.text); r.ok[pad.i] = true; closeSheet(); update(); },
 
   submit() {
     const g = game();
-    if (!ready(g) || result(g) || Date.now() - padClosed < 450) return; // a double tap on a number must not submit
+    if (view.edit && ready(g) && Date.now() - padClosed >= 450) {
+      const e = view.edit, now = asSaved(g, e.r), name = g.type === 'trix' ? KIND[now.k][0] : `Round ${e.n + 1}`;
+      if (JSON.stringify(now) !== e.was) g.rounds[e.n] = now; // not changed: keep it exactly as it was
+      view.edit = null;
+      const sure = g.type === 'trix' && !trixOver(g) && !!sureWinner(g), tell = sure && !g.told;
+      if (g.type === 'trix') { g.told = sure; if (!sure) g.ended = false; }
+      update(); $('main').scrollTop = 0; toast(`${name} is saved`);
+      if (tell) sureSheet(g);
+      return;
+    }
+    if (view.edit || !ready(g) || result(g) || Date.now() - padClosed < 450) return; // a double tap on a number must not submit
     if (g.type === 'trix') {
       g.rounds.push(cleanTrixRound(g, g.draft)); g.draft = trixDraft(g);
       const tell = !trixOver(g) && !g.told && !!sureWinner(g);
@@ -681,13 +709,12 @@ const actions = {
       <button class="secondary" data-act="rematch">New game, same players</button><button class="secondary danger" data-act="askdelete">Delete this game</button><button class="secondary" data-act="close">Close</button></div>`);
   },
   undo() {
-    const g = game(), r = g.rounds.pop();
-    if (g.type === 'trix') {
-      g.draft = cleanTrixRound(g, r, true); g.ended = false; g.told = !!sureWinner(g);
-      closeSheet(); update(); return toast('Last game is open again. Fix it and submit.');
-    }
-    g.draft = cleanRound(g.type, r.h ? { ...r } : { ...r, ok: [true, true, true, true] }, true);
-    closeSheet(); update(); toast('Last round is open again. Fix it and submit.');
+    const g = game();
+    if (g.type !== 'trix') return actions.redit({ n: g.rounds.length - 1 });
+    // Trix: takes the last game back, so it can also be changed into another game
+    view.edit = null;
+    g.draft = cleanTrixRound(g, g.rounds.pop(), true); g.ended = false; g.told = !!sureWinner(g);
+    closeSheet(); update(); $('main').scrollTop = 0; toast('Last game is open again. Fix it and submit.');
   },
   rematch() { const g = game(); closeSheet(); createGame(g.type, [...g.players], g.teams, g.limit, g.complex); },
   askdelete() { openSheet(`<h2>Delete this game?</h2><p>You can bring it back from Settings.</p><div class="stack"><button class="secondary danger" data-act="delete">Delete</button><button class="secondary" data-act="close">Keep it</button></div>`); },
